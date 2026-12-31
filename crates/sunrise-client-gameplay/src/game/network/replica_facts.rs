@@ -207,11 +207,8 @@ impl<'a> LiveReplicaFactSource<'a> {
         }
     }
 
-    pub const fn with_local_hands(self, hands: LocalHands) -> Self {
-        Self {
-            local: Some(hands),
-            ..self
-        }
+    pub const fn with_local_hands(self, local: Option<LocalHands>) -> Self {
+        Self { local, ..self }
     }
 }
 

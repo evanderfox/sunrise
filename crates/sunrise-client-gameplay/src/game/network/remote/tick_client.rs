@@ -5,9 +5,11 @@ use super::super::replica_facts::{LiveReplicaFactSource, LocalHands, ReplicaFact
 #[cfg(feature = "client")]
 use mod_api::EntityId;
 #[cfg(feature = "client")]
+use sunrise_gameplay_common::game::mounts_common::steering_item;
+#[cfg(feature = "client")]
 use sunrise_sim::mobs::MobRides as _;
 #[cfg(feature = "client")]
-use sunrise_sim::mobs::{MobSyncedWork, mob_synced_ref};
+use sunrise_sim::mobs::{MobSyncedWork, Species, mob_synced_ref};
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
     base::{BaseFlags, EntityBase},
@@ -39,31 +41,30 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         frozen_ticks: bool,
     ) -> LiveReplicaFactSource<'_> {
-        let holds = |name: &str| {
-            [self.common.held(&lp.common), lp.common.pl.offhand.as_ref()]
-                .into_iter()
-                .flatten()
-                .any(|stack| &*stack.item == name)
-        };
-        let source = self.live_fact_source(frozen_ticks);
-        match self.client.replicas.local() {
-            Some((key, _)) => source.with_local_hands(LocalHands {
-                key,
-                carrot_on_a_stick: holds("minecraft:carrot_on_a_stick"),
-                warped_fungus_on_a_stick: holds("minecraft:warped_fungus_on_a_stick"),
-            }),
-            None => source,
-        }
+        self.live_fact_source(frozen_ticks)
+            .with_local_hands(self.local_hands(lp))
+    }
+
+    /// The steering sticks in the local player's hands; a loop over entities reads them once before it.
+    pub(in crate::game) fn local_hands(&self, lp: &crate::game::ClientTurn) -> Option<LocalHands> {
+        let (key, _) = self.client.replicas.local()?;
+        let main = self.common.held(&lp.common).map(|s| s.item.as_ref());
+        let offhand = lp.common.pl.offhand.as_ref().map(|s| s.item.as_ref());
+        Some(LocalHands {
+            key,
+            carrot_on_a_stick: steering_item(Species::Pig, main, offhand),
+            warped_fungus_on_a_stick: steering_item(Species::Strider, main, offhand),
+        })
     }
 
     /// How the client level ticks the replica `key` this tick: skipped, as a root, or at its ride visit.
     pub(in crate::game) fn client_tick_eligibility(
         &self,
-        lp: &crate::game::ClientTurn,
+        hands: Option<LocalHands>,
         key: EntityKey,
         frozen: bool,
     ) -> TickEligibility {
-        let source = self.control_fact_source(lp, frozen);
+        let source = self.live_fact_source(frozen).with_local_hands(hands);
         let facts = ReplicaFacts::new(&self.client.replicas, &source);
         client_tick(
             self.client.replica_store.view().riding(),
@@ -1266,6 +1267,7 @@ impl crate::game::ClientGame<'_> {
         let mut mob_fx = water_fx;
         let tick_listened = mod_api::__private::listened(mod_api::HookId::PlayerTickPre)
             || mod_api::__private::listened(mod_api::HookId::PlayerTickPost);
+        let hands = self.local_hands(lp);
         for (slot, rain) in rain.iter().copied().enumerate() {
             let key = mob_keys[slot];
             let Some(wire) = self.client.replicas.wire_of_key(key) else {
@@ -1282,7 +1284,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap()
                 .level_players
                 .contains_key(&(id as i32));
-            let eligibility = self.client_tick_eligibility(lp, key, !running);
+            let eligibility = self.client_tick_eligibility(hands, key, !running);
             let ticks_frozen = running
                 || player
                 || self

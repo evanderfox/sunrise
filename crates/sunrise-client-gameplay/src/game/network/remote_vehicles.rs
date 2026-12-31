@@ -1225,8 +1225,10 @@ impl crate::game::ClientGame<'_> {
             .map(|(key, _)| key)
             .filter(|&key| ticks(key))
             .collect();
+        let hands = self.local_hands(lp);
         for key in keys {
-            let driven = self.controls_vehicle(lp, key);
+            let source = self.live_fact_source(false).with_local_hands(hands);
+            let driven = self.moves_vehicle(key, &source);
             if !driven {
                 // The non-authoritative copy keeps no motion for the next time this player steers it.
                 self.write_boat_velocity(key, Vec3::ZERO);
