@@ -1586,6 +1586,11 @@ impl crate::game::ClientGame<'_> {
                     Some(false) => {}
                 }
             }
+            // LivingEntity.tick's elytraAnimationState: `WingsLayer` draws a mannequin too.
+            if m.species() == sunrise_sim::mobs::Species::Mannequin {
+                let (gliding, crouching) = (synced.fall_flying(), synced.crouching());
+                m.extra.elytra.tick(gliding, crouching, base.velocity);
+            }
             // WalkAnimationState.update from the horizontal distance.
             let d = sunrise_core::geometry::length(
                 base.position().x - old.pos.x,
