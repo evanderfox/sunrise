@@ -1,7 +1,7 @@
 use super::*;
 
 #[cfg(feature = "client")]
-use super::super::replica_facts::{LiveReplicaFactSource, ReplicaFacts};
+use super::super::replica_facts::{LiveReplicaFactSource, LocalHands, ReplicaFacts};
 #[cfg(feature = "client")]
 use mod_api::EntityId;
 #[cfg(feature = "client")]
@@ -21,6 +21,7 @@ use sunrise_sim::store::{
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// The packet hints overlaid on the live replica store, with every non-player frozen when `frozen_ticks`.
+    /// It doesn't know what the local player holds: who controls a mount asks `control_fact_source`.
     pub(in crate::game) fn live_fact_source(
         &self,
         frozen_ticks: bool,
@@ -32,13 +33,37 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
+    /// `live_fact_source` with the local player's hands read from its inventory: a server sends no player its own equipment.
+    pub(in crate::game) fn control_fact_source(
+        &self,
+        lp: &crate::game::ClientTurn,
+        frozen_ticks: bool,
+    ) -> LiveReplicaFactSource<'_> {
+        let holds = |name: &str| {
+            [self.common.held(&lp.common), lp.common.pl.offhand.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|stack| &*stack.item == name)
+        };
+        let source = self.live_fact_source(frozen_ticks);
+        match self.client.replicas.local() {
+            Some((key, _)) => source.with_local_hands(LocalHands {
+                key,
+                carrot_on_a_stick: holds("minecraft:carrot_on_a_stick"),
+                warped_fungus_on_a_stick: holds("minecraft:warped_fungus_on_a_stick"),
+            }),
+            None => source,
+        }
+    }
+
     /// How the client level ticks the replica `key` this tick: skipped, as a root, or at its ride visit.
     pub(in crate::game) fn client_tick_eligibility(
         &self,
+        lp: &crate::game::ClientTurn,
         key: EntityKey,
         frozen: bool,
     ) -> TickEligibility {
-        let source = self.live_fact_source(frozen);
+        let source = self.control_fact_source(lp, frozen);
         let facts = ReplicaFacts::new(&self.client.replicas, &source);
         client_tick(
             self.client.replica_store.view().riding(),
@@ -990,7 +1015,7 @@ impl crate::game::ClientGame<'_> {
             .replicas
             .local()
             .and_then(|(local, _)| {
-                let source = self.live_fact_source(false);
+                let source = self.control_fact_source(lp, false);
                 let facts = ReplicaFacts::new(&self.client.replicas, &source);
                 self.client
                     .replica_store
@@ -999,7 +1024,7 @@ impl crate::game::ClientGame<'_> {
                     .direct_controlled_vehicle(ClientOccupant(local), &facts)
                     .map(ClientOccupant::key)
             })
-            .filter(|&vehicle| self.controls_vehicle(vehicle));
+            .filter(|&vehicle| self.controls_vehicle(lp, vehicle));
         // Each living body takes its old pose in its own turn, the driven mount in `drive_mount` after reading its prior position.
         let mobs = &lp.common.lv.bodies.mobs;
         let steps_own_living = |key: EntityKey| mobs.get(key).is_some();
@@ -1257,7 +1282,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap()
                 .level_players
                 .contains_key(&(id as i32));
-            let eligibility = self.client_tick_eligibility(key, !running);
+            let eligibility = self.client_tick_eligibility(lp, key, !running);
             let ticks_frozen = running
                 || player
                 || self
