@@ -180,6 +180,11 @@ still come from the masters. While winit holds its own pointer grab (`CursorGrab
 grab mode winit's X11 backend supports), an X server speaking XInput 2.1 or later sends a client
 each master raw event twice, so mouse look turned twice as far (#3022); each slave's arrives once.
 
+## cpal
+
+`third_party/cpal` is [cpal](https://github.com/RustAudio/cpal) 0.16.0 by the cpal contributors,
+licensed under Apache-2.0 (`LICENSE` in that folder), without its examples.
+
 ## Pixelify Sans
 
 `crates/sunrise-theme/fonts/PixelifySans-*.ttf` is [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans)
